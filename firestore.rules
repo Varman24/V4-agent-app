@@ -1,0 +1,390 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(id) {
+      return id is string && id.size() >= 3 && id.size() <= 160 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedInVerified() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function callerEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isBootstrapHOD() {
+      return isSignedInVerified() && callerEmail() == 's.b.varmancse@gmail.com';
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(callerEmail()));
+    }
+
+    function callerUser() {
+      return get(/databases/$(database)/documents/users/$(callerEmail())).data;
+    }
+
+    function isRegisteredActive() {
+      return isBootstrapHOD() || (
+        isSignedInVerified()
+        && userDocExists()
+        && callerUser().active == true
+      );
+    }
+
+    function isHOD() {
+      return isBootstrapHOD() || (
+        isSignedInVerified()
+        && userDocExists()
+        && callerUser().active == true
+        && callerUser().role == 'HOD'
+      );
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimestampStr(t) {
+      return t is string && t.size() >= 1 && t.size() <= 64;
+    }
+
+    function isValidDay(d) {
+      return d in ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    }
+
+    // --- Validation Blueprints (No existing() or diff() inside these helpers) ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'departmentId', 'active', 'teacherKey'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'departmentId', 'active', 'teacherKey', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && isValidEmailKey(data.email.lower())
+        && data.role in ['HOD', 'Teacher']
+        && isValidId(data.departmentId)
+        && data.active is bool
+        && isValidId(data.teacherKey)
+        && (!('updatedAt' in data) || isValidTimestampStr(data.updatedAt));
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['name', 'hodEmail'])
+        && data.keys().hasOnly(['name', 'hodEmail'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.hodEmail is string && isValidEmailKey(data.hodEmail.lower());
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['name', 'departmentId'])
+        && data.keys().hasOnly(['name', 'code', 'departmentId'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('code' in data) || (data.code is string && data.code.size() <= 24))
+        && isValidId(data.departmentId);
+    }
+
+    function isValidClass(data) {
+      return data.keys().hasAll(['name', 'departmentId'])
+        && data.keys().hasOnly(['name', 'departmentId'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidId(data.departmentId);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['periodsPerDay', 'weeklyLimit', 'periodTimes'])
+        && data.keys().hasOnly(['periodsPerDay', 'weeklyLimit', 'periodTimes', 'timezone', 'customAudioLabel'])
+        && data.periodsPerDay is int && data.periodsPerDay >= 1 && data.periodsPerDay <= 12
+        && data.weeklyLimit is int && data.weeklyLimit >= 1 && data.weeklyLimit <= 20
+        && data.periodTimes is list && data.periodTimes.size() >= 1 && data.periodTimes.size() <= 12
+        && data.periodTimes[0] is map
+        && (!('timezone' in data) || (data.timezone is string && data.timezone.size() <= 64))
+        && (!('customAudioLabel' in data) || (data.customAudioLabel is string && data.customAudioLabel.size() <= 120));
+    }
+
+    function isValidTimetable(data) {
+      return data.keys().hasAll(['teacherId', 'teacherKey', 'day', 'period', 'subjectId', 'classId', 'room'])
+        && data.keys().hasOnly(['teacherId', 'teacherKey', 'day', 'period', 'subjectId', 'classId', 'room'])
+        && data.teacherId is string && isValidEmailKey(data.teacherId.lower())
+        && isValidId(data.teacherKey)
+        && isValidDay(data.day)
+        && data.period is int && data.period >= 1 && data.period <= 12
+        && isValidId(data.subjectId)
+        && isValidId(data.classId)
+        && data.room is string && data.room.size() >= 1 && data.room.size() <= 48;
+    }
+
+    function isValidLeave(data) {
+      return data.keys().hasAll(['teacherId', 'teacherKey', 'date', 'source', 'status', 'createdAt'])
+        && data.keys().hasOnly(['teacherId', 'teacherKey', 'date', 'source', 'status', 'note', 'createdAt', 'cancelledAt'])
+        && data.teacherId is string && isValidEmailKey(data.teacherId.lower())
+        && isValidId(data.teacherKey)
+        && isValidDateStr(data.date)
+        && data.source in ['voice', 'text', 'manual']
+        && data.status in ['active', 'cancelled']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && isValidTimestampStr(data.createdAt)
+        && (!('cancelledAt' in data) || isValidTimestampStr(data.cancelledAt));
+    }
+
+    function isValidAssignment(data) {
+      return data.keys().hasAll([
+          'leaveId', 'absentTeacherId', 'date', 'period', 'classId',
+          'departmentId', 'subjectId', 'room', 'substituteId', 'status', 'reason', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'leaveId', 'absentTeacherId', 'date', 'period', 'classId',
+          'departmentId', 'subjectId', 'room', 'substituteId', 'substituteKey', 'status', 'reason', 'createdAt'
+        ])
+        && isValidId(data.leaveId)
+        && data.absentTeacherId is string && isValidEmailKey(data.absentTeacherId.lower())
+        && isValidDateStr(data.date)
+        && data.period is int && data.period >= 1 && data.period <= 12
+        && isValidId(data.classId)
+        && isValidId(data.departmentId)
+        && isValidId(data.subjectId)
+        && data.room is string && data.room.size() >= 1 && data.room.size() <= 48
+        && data.substituteId is string && data.substituteId.size() <= 160
+        && (!('substituteKey' in data) || (data.substituteKey is string && data.substituteKey.size() <= 128))
+        && data.status in ['assigned', 'uncovered', 'reassigned', 'cancelled']
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 320
+        && isValidTimestampStr(data.createdAt);
+    }
+
+    function isValidSubstituteSlot(data) {
+      return data.keys().hasAll(['assignmentId', 'teacherId', 'date', 'period'])
+        && data.keys().hasOnly(['assignmentId', 'teacherId', 'date', 'period'])
+        && isValidId(data.assignmentId)
+        && data.teacherId is string && isValidEmailKey(data.teacherId.lower())
+        && isValidDateStr(data.date)
+        && data.period is int && data.period >= 1 && data.period <= 12;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'type', 'title', 'message', 'emailStatus', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'type', 'title', 'message', 'readAt', 'emailStatus', 'emailError', 'emailSubject', 'emailTo', 'createdAt'])
+        && data.userId is string && isValidEmailKey(data.userId.lower())
+        && data.type in ['substitute_assigned', 'leave_confirmed', 'leave_cancelled', 'reassigned', 'uncovered_alert']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1200
+        && (!('readAt' in data) || isValidTimestampStr(data.readAt))
+        && data.emailStatus in ['pending', 'sent', 'failed', 'not_configured']
+        && (!('emailError' in data) || (data.emailError is string && data.emailError.size() <= 320))
+        && (!('emailSubject' in data) || (data.emailSubject is string && data.emailSubject.size() <= 200))
+        && (!('emailTo' in data) || (data.emailTo is string && data.emailTo.size() <= 160))
+        && isValidTimestampStr(data.createdAt);
+    }
+
+    function isValidScheduleIndex(data) {
+      return data.keys().hasAll(['teacherKey', 'departmentId', 'role', 'active', 'displayLabel', 'busySlots', 'subHistoryDates'])
+        && data.keys().hasOnly(['teacherKey', 'departmentId', 'role', 'active', 'displayLabel', 'busySlots', 'subHistoryDates', 'updatedAt'])
+        && isValidId(data.teacherKey)
+        && isValidId(data.departmentId)
+        && data.role in ['HOD', 'Teacher']
+        && data.active is bool
+        && data.displayLabel is string && data.displayLabel.size() >= 1 && data.displayLabel.size() <= 120
+        && data.busySlots is list && data.busySlots.size() <= 100
+        && data.subHistoryDates is list && data.subHistoryDates.size() <= 200
+        && (!('updatedAt' in data) || isValidTimestampStr(data.updatedAt));
+    }
+
+    // --- /users/{emailId} ---
+    match /users/{emailId} {
+      allow get: if isSignedInVerified() && isValidEmailKey(emailId) && (
+        callerEmail() == emailId || isHOD()
+      );
+      allow list: if isHOD();
+      allow create: if isSignedInVerified() && isValidEmailKey(emailId) && isValidUser(incoming()) && (
+        isHOD() || (isBootstrapHOD() && emailId == callerEmail() && incoming().role == 'HOD')
+      );
+      allow update: if isSignedInVerified() && isValidEmailKey(emailId) && isValidUser(incoming())
+        && incoming().email == existing().email
+        && isHOD();
+      allow delete: if isValidEmailKey(emailId) && isHOD();
+    }
+
+    // --- /departments/{departmentId} ---
+    match /departments/{departmentId} {
+      allow get: if isValidId(departmentId) && isRegisteredActive();
+      allow list: if isRegisteredActive();
+      allow create: if isValidId(departmentId) && isHOD() && isValidDepartment(incoming());
+      allow update: if isValidId(departmentId) && isHOD() && isValidDepartment(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'hodEmail']);
+      allow delete: if isValidId(departmentId) && isHOD();
+    }
+
+    // --- /subjects/{subjectId} ---
+    match /subjects/{subjectId} {
+      allow get: if isValidId(subjectId) && isRegisteredActive();
+      allow list: if isRegisteredActive();
+      allow create: if isValidId(subjectId) && isHOD() && isValidSubject(incoming());
+      allow update: if isValidId(subjectId) && isHOD() && isValidSubject(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'departmentId']);
+      allow delete: if isValidId(subjectId) && isHOD();
+    }
+
+    // --- /classes/{classId} ---
+    match /classes/{classId} {
+      allow get: if isValidId(classId) && isRegisteredActive();
+      allow list: if isRegisteredActive();
+      allow create: if isValidId(classId) && isHOD() && isValidClass(incoming());
+      allow update: if isValidId(classId) && isHOD() && isValidClass(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'departmentId']);
+      allow delete: if isValidId(classId) && isHOD();
+    }
+
+    // --- /settings/{settingId} ---
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isRegisteredActive();
+      allow list: if isRegisteredActive();
+      allow create: if isValidId(settingId) && isHOD() && isValidSettings(incoming());
+      allow update: if isValidId(settingId) && isHOD() && isValidSettings(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['periodsPerDay', 'weeklyLimit', 'periodTimes', 'timezone', 'customAudioLabel']);
+      allow delete: if false;
+    }
+
+    // --- /timetable/{slotId} ---
+    match /timetable/{slotId} {
+      allow get: if isValidId(slotId) && isRegisteredActive() && (
+        isHOD() || existing().teacherId == callerEmail()
+      );
+      allow list: if isRegisteredActive() && (
+        isHOD() || existing().teacherId == callerEmail()
+      );
+      allow create: if isValidId(slotId) && isRegisteredActive() && isValidTimetable(incoming()) && (
+        isHOD() || incoming().teacherId == callerEmail()
+      );
+      allow update: if isValidId(slotId) && isRegisteredActive() && isValidTimetable(incoming()) && (
+        isHOD() || (
+          existing().teacherId == callerEmail()
+          && incoming().teacherId == existing().teacherId
+          && incoming().teacherKey == existing().teacherKey
+          && incoming().diff(existing()).affectedKeys().hasOnly(['day', 'period', 'subjectId', 'classId', 'room'])
+        )
+      );
+      allow delete: if isValidId(slotId) && isRegisteredActive() && (
+        isHOD() || existing().teacherId == callerEmail()
+      );
+    }
+
+    // --- /leaves/{leaveId} ---
+    match /leaves/{leaveId} {
+      allow get: if isValidId(leaveId) && isRegisteredActive() && (
+        resource == null || isHOD() || existing().teacherId == callerEmail()
+      );
+      allow list: if isRegisteredActive() && (
+        isHOD() || existing().teacherId == callerEmail()
+      );
+      allow create: if isValidId(leaveId) && isRegisteredActive() && isValidLeave(incoming())
+        && leaveId == incoming().teacherKey + '_' + incoming().date
+        && (isHOD() || incoming().teacherId == callerEmail());
+      allow update: if isValidId(leaveId) && isRegisteredActive() && isValidLeave(incoming())
+        && incoming().teacherId == existing().teacherId
+        && incoming().teacherKey == existing().teacherKey
+        && incoming().date == existing().date
+        && incoming().createdAt == existing().createdAt
+        && (
+          isHOD() || (
+            existing().teacherId == callerEmail()
+            && incoming().status == 'cancelled'
+            && existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledAt'])
+          )
+        );
+      allow delete: if isValidId(leaveId) && isHOD();
+    }
+
+    // --- /assignments/{assignmentId} ---
+    match /assignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && isRegisteredActive() && (
+        isHOD()
+        || existing().absentTeacherId == callerEmail()
+        || existing().substituteId == callerEmail()
+      );
+      allow list: if isRegisteredActive() && (
+        isHOD()
+        || existing().absentTeacherId == callerEmail()
+        || existing().substituteId == callerEmail()
+      );
+      allow create: if isValidId(assignmentId) && isRegisteredActive() && isValidAssignment(incoming())
+        && assignmentId == incoming().date + '_' + string(incoming().period) + '_' + incoming().classId
+        && (isHOD() || incoming().absentTeacherId == callerEmail());
+      allow update: if isValidId(assignmentId) && isRegisteredActive() && isValidAssignment(incoming())
+        && incoming().date == existing().date
+        && incoming().period == existing().period
+        && incoming().classId == existing().classId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isHOD() || (
+            existing().absentTeacherId == callerEmail()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'substituteId', 'substituteKey', 'leaveId'])
+          )
+        );
+      allow delete: if isValidId(assignmentId) && isHOD();
+    }
+
+    // --- /substituteSlots/{slotId} ---
+    match /substituteSlots/{slotId} {
+      allow get: if isValidId(slotId) && isRegisteredActive() && (
+        resource == null || isHOD() || existing().teacherId == callerEmail()
+      );
+      allow list: if isRegisteredActive() && (
+        isHOD() || existing().teacherId == callerEmail()
+      );
+      allow create: if isValidId(slotId) && isRegisteredActive() && isValidSubstituteSlot(incoming());
+      allow update: if isValidId(slotId) && isHOD() && isValidSubstituteSlot(incoming());
+      allow delete: if isValidId(slotId) && isRegisteredActive() && (
+        isHOD() || exists(/databases/$(database)/documents/assignments/$(existing().assignmentId))
+      );
+    }
+
+    // --- /notifications/{notificationId} ---
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isRegisteredActive() && (
+        isHOD() || existing().userId == callerEmail()
+      );
+      allow list: if isRegisteredActive() && (
+        isHOD() || existing().userId == callerEmail()
+      );
+      allow create: if isValidId(notificationId) && isRegisteredActive() && isValidNotification(incoming());
+      allow update: if isValidId(notificationId) && isRegisteredActive() && isValidNotification(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isHOD() || (
+            existing().userId == callerEmail()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['readAt'])
+          )
+        );
+      allow delete: if isValidId(notificationId) && isHOD();
+    }
+
+    // --- /scheduleIndex/{teacherKey} (non-PII availability summary) ---
+    match /scheduleIndex/{teacherKey} {
+      allow get: if isValidId(teacherKey) && isRegisteredActive();
+      allow list: if isRegisteredActive();
+      allow create: if isValidId(teacherKey) && isRegisteredActive() && isValidScheduleIndex(incoming());
+      allow update: if isValidId(teacherKey) && isRegisteredActive() && isValidScheduleIndex(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['departmentId', 'role', 'active', 'displayLabel', 'busySlots', 'subHistoryDates', 'updatedAt']);
+      allow delete: if isValidId(teacherKey) && isHOD();
+    }
+  }
+}

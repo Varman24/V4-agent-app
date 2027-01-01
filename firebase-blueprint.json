@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Pre-registered faculty member (HOD or Teacher). Document ID is lowercase email.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["HOD", "Teacher"] },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "teacherKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["name", "email", "role", "departmentId", "active", "teacherKey"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Academic department in the college.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hodEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 }
+      },
+      "required": ["name", "hodEmail"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Course subject belonging to a department.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 24 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["name", "departmentId"]
+    },
+    "CollegeClass": {
+      "title": "CollegeClass",
+      "description": "Class section belonging to a department.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["name", "departmentId"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "College-wide schedule settings stored at settings/college.",
+      "type": "object",
+      "properties": {
+        "periodsPerDay": { "type": "integer" },
+        "weeklyLimit": { "type": "integer" },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "periodTimes": { "type": "array" },
+        "customAudioLabel": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["periodsPerDay", "weeklyLimit", "periodTimes"]
+    },
+    "TimetableEntry": {
+      "title": "TimetableEntry",
+      "description": "Single teaching period entry. Document ID is teacherKey_day_period.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "teacherKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "day": { "type": "string", "enum": ["MON", "TUE", "WED", "THU", "FRI", "SAT"] },
+        "period": { "type": "integer" },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "room": { "type": "string", "minLength": 1, "maxLength": 48 }
+      },
+      "required": ["teacherId", "teacherKey", "day", "period", "subjectId", "classId", "room"]
+    },
+    "LeaveRecord": {
+      "title": "LeaveRecord",
+      "description": "Confirmed or cancelled leave request. Document ID is teacherKey_date.",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "teacherKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "source": { "type": "string", "enum": ["voice", "text", "manual"] },
+        "status": { "type": "string", "enum": ["active", "cancelled"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "cancelledAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["teacherId", "teacherKey", "date", "source", "status", "createdAt"]
+    },
+    "Assignment": {
+      "title": "Assignment",
+      "description": "Substitute assignment for a single class period. Document ID is date_period_classId.",
+      "type": "object",
+      "properties": {
+        "leaveId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "absentTeacherId": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "period": { "type": "integer" },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "room": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "substituteId": { "type": "string", "maxLength": 160 },
+        "substituteKey": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["assigned", "uncovered", "reassigned", "cancelled"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["leaveId", "absentTeacherId", "date", "period", "classId", "departmentId", "subjectId", "room", "substituteId", "status", "reason", "createdAt"]
+    },
+    "SubstituteSlot": {
+      "title": "SubstituteSlot",
+      "description": "Concurrency lock preventing double booking. Document ID is date_period_teacherKey.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "period": { "type": "integer" }
+      },
+      "required": ["assignmentId", "teacherId", "date", "period"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app pop-up notification and email delivery record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "type": { "type": "string", "enum": ["substitute_assigned", "leave_confirmed", "leave_cancelled", "reassigned", "uncovered_alert"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "readAt": { "type": "string", "maxLength": 64 },
+        "emailStatus": { "type": "string", "enum": ["pending", "sent", "failed", "not_configured"] },
+        "emailError": { "type": "string", "maxLength": 320 },
+        "emailSubject": { "type": "string", "maxLength": 200 },
+        "emailTo": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "type", "title", "message", "emailStatus", "createdAt"]
+    },
+    "ScheduleIndex": {
+      "title": "ScheduleIndex",
+      "description": "Minimal non-PII availability summary per teacher used by the deterministic engine without exposing emails, leaves, or notifications.",
+      "type": "object",
+      "properties": {
+        "teacherKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["HOD", "Teacher"] },
+        "active": { "type": "boolean" },
+        "displayLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "busySlots": { "type": "array" },
+        "subHistoryDates": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["teacherKey", "departmentId", "role", "active", "displayLabel", "busySlots", "subHistoryDates"]
+    }
+  },
+  "firestore": {
+    "/users/{emailId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Pre-registered users keyed by lowercase email."
+    },
+    "/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "College departments."
+    },
+    "/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Academic subjects."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/CollegeClass" },
+      "description": "Class sections."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "College-wide schedule settings (doc ID: college)."
+    },
+    "/timetable/{slotId}": {
+      "schema": { "$ref": "#/entities/TimetableEntry" },
+      "description": "Faculty teaching timetables keyed by teacherKey_day_period."
+    },
+    "/leaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRecord" },
+      "description": "Leave records keyed by teacherKey_date."
+    },
+    "/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/Assignment" },
+      "description": "Substitute assignments keyed by date_period_classId."
+    },
+    "/substituteSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/SubstituteSlot" },
+      "description": "Atomic slot lock preventing double booking keyed by date_period_teacherKey."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app alerts and email delivery logs."
+    },
+    "/scheduleIndex/{teacherKey}": {
+      "schema": { "$ref": "#/entities/ScheduleIndex" },
+      "description": "Non-PII teacher availability metadata for fair allocation."
+    }
+  }
+}

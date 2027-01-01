@@ -1,0 +1,6 @@
+{
+  "name": "V4",
+  "description": "Automatic, fair substitute faculty assignment for colleges with real-time schedules, voice leave reporting, and email alerts.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
